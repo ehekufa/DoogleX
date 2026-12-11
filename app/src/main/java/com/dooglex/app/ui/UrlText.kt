@@ -37,6 +37,8 @@ internal object UrlText {
      * so the authority is handled here and only the host is converted.
      */
     private fun normalizeHttps(raw: String): String? {
+        // Raw spaces and control characters never belong in a link taken from other apps.
+        if (raw.any { it.isWhitespace() || it.isISOControl() }) return null
         val schemeEnd = raw.indexOf("://")
         if (schemeEnd <= 0) return null
         val rest = raw.substring(schemeEnd + 3)
