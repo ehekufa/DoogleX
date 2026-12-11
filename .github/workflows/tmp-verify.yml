@@ -12,7 +12,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - uses: android-actions/setup-android@v3
+      - run: echo "ANDROID_HOME=$ANDROID_HOME" && ls $ANDROID_HOME/platforms
       - uses: gradle/actions/setup-gradle@v4
       - run: chmod +x gradlew
       - name: tests
