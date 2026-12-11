@@ -24,6 +24,8 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.AlertDialog
+
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
@@ -68,6 +70,27 @@ fun HistoryScreen(
     onClearHistory: () -> Unit,
     onExploreClick: () -> Unit,
 ) {
+    var confirmClear by remember { mutableStateOf(false) }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Очистить историю?") },
+            text = { Text("Все запросы будут удалены с этого устройства. Закладки останутся.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmClear = false
+                        onClearHistory()
+                    },
+                ) { Text("Очистить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClear = false }) { Text("Отмена") }
+            },
+        )
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 26.dp, bottom = 28.dp),
@@ -81,7 +104,7 @@ fun HistoryScreen(
                     text = when {
                         !historyEnabled -> "Локальная история выключена в настройках"
                         history.isEmpty() -> "Здесь появятся ваши запросы"
-                        else -> "${formatResultCount(history.size)} только на этом устройстве"
+                        else -> "${homeSubtitle(history.size)} только на этом устройстве"
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -91,18 +114,9 @@ fun HistoryScreen(
 
         if (history.isEmpty()) {
             item {
-                EmptyState(
-                    icon = Icons.Outlined.History,
-                    title = if (historyEnabled) "Пока пусто" else "История выключена",
-                    description = if (historyEnabled) {
-                        "Каждый запрос сохраняется на телефоне и остаётся доступен офлайн. " +
-                            "Запросы не покидают устройство."
-                    } else {
-                        "Включите «Локальную историю» в настройках, чтобы возвращаться " +
-                            "к прошлым запросам. Без неё запросы не сохраняются."
-                    },
-                    actionLabel = "Перейти к поиску",
-                    onAction = onExploreClick,
+                HistoryEmptyState(
+                    historyEnabled = historyEnabled,
+                    onExploreClick = onExploreClick,
                 )
             }
             return@LazyColumn
@@ -121,7 +135,7 @@ fun HistoryScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = onClearHistory) {
+                TextButton(onClick = { confirmClear = true }) {
                     Text("Очистить")
                 }
             }
@@ -267,6 +281,45 @@ private fun HistoryRow(
 }
 
 @Composable
+private fun HistoryEmptyState(
+    historyEnabled: Boolean,
+    onExploreClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                if (historyEnabled) Icons.Outlined.History else Icons.Outlined.PushPin,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = if (historyEnabled) "Пока пусто" else "История выключена",
+                style = MaterialTheme.typography.titleLarge,
+            )
+            Text(
+                text = if (historyEnabled) {
+                    "Каждый запрос сохраняется на телефоне и остаётся доступен офлайн. " +
+                        "Запросы не покидают устройство."
+                } else {
+                    "Включите «Локальную историю» в настройках, чтобы возвращаться " +
+                        "к прошлым запросам. Без неё запросы не сохраняются."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TextButton(onClick = onExploreClick) { Text("Перейти к поиску") }
+        }
+    }
+}
+
+@Composable
 private fun HistorySheetAction(
     icon: @Composable () -> Unit,
     title: String,
@@ -288,6 +341,19 @@ private fun HistorySheetAction(
         Spacer(Modifier.width(14.dp))
         Text(title, style = MaterialTheme.typography.titleMedium, color = color)
     }
+}
+
+/** "1 запрос", "2 запроса", "5 запросов". */
+internal fun homeSubtitle(count: Int): String {
+    val lastTwo = count % 100
+    val last = count % 10
+    val word = when {
+        lastTwo in 11..14 -> "запросов"
+        last == 1 -> "запрос"
+        last in 2..4 -> "запроса"
+        else -> "запросов"
+    }
+    return "$count $word"
 }
 
 /** "3 раза · сегодня" style summary under the phrase. */

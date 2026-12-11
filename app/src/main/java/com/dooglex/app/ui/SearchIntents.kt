@@ -1,5 +1,6 @@
 package com.dooglex.app.ui
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -13,6 +14,7 @@ internal enum class ResultAction {
     OPEN_IN_NEW_TAB,
     COPY_LINK,
     SHARE,
+    OPEN_EXTERNAL,
 }
 
 /**

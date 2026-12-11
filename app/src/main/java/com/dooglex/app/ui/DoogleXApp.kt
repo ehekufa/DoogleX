@@ -157,6 +157,7 @@ fun DoogleXApp(
             ResultAction.OPEN_IN_NEW_TAB -> openWebsite(context, result.url, newTab = true)
             ResultAction.COPY_LINK -> copyLink(context, result.url)
             ResultAction.SHARE -> shareLink(context, result.title, result.url)
+            ResultAction.OPEN_EXTERNAL -> openWebsite(context, result.url, external = true)
         }
     }
 
@@ -1118,7 +1119,7 @@ private fun ResultCard(
                             label = "Открыть во внешнем браузере",
                         ) {
                             menuOpen = false
-                            openWebsite(LocalContext.current, result.url, external = true)
+                            onAction(ResultAction.OPEN_EXTERNAL)
                         }
                     }
                 }
