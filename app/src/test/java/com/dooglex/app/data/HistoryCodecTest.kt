@@ -37,7 +37,21 @@ class HistoryCodecTest {
     }
 
     @Test
-    fun `record bumps the counter and moves the phrase to the top`() {
+    fun `record bumps the counter and moves the phrase above older unpinned entries`() {
+        val existing = listOf(
+            HistoryEntry("older", lastUsedAt = 100L, hits = 5),
+            HistoryEntry("Погода", lastUsedAt = 50L, hits = 2),
+        )
+
+        val updated = HistoryCodec.record(existing, "погода", now = 200L, limit = 10)
+
+        assertEquals(listOf("погода", "older"), updated.map { it.query })
+        assertEquals(3, updated.first { it.query == "погода" }.hits)
+        assertEquals(200L, updated.first { it.query == "погода" }.lastUsedAt)
+    }
+
+    @Test
+    fun `pinned entries stay above a freshly searched phrase`() {
         val existing = listOf(
             HistoryEntry("old", lastUsedAt = 100L, hits = 5, pinned = true),
             HistoryEntry("Погода", lastUsedAt = 50L, hits = 2),
@@ -46,9 +60,7 @@ class HistoryCodecTest {
         val updated = HistoryCodec.record(existing, "погода", now = 200L, limit = 10)
 
         assertEquals(listOf("old", "погода"), updated.map { it.query })
-        assertEquals(3, updated.first { it.query == "погода" }.hits)
-        assertEquals(200L, updated.first { it.query == "погода" }.lastUsedAt)
-        assertTrue("old pinned entry keeps its pin", updated.first { it.query == "old" }.pinned)
+        assertTrue(updated.first { it.query == "old" }.pinned)
     }
 
     @Test

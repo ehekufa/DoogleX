@@ -1,5 +1,6 @@
 package com.dooglex.app.ui
 
+import java.net.IDN
 import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -26,9 +27,19 @@ internal object UrlText {
         }
         if (value.any(Char::isWhitespace)) return null
         if (!bareHost.containsMatchIn(value)) return null
+        // URI keeps non-ASCII hosts; toASCIIString() only escapes the path, so the host
+        // is converted to punycode explicitly.
         val candidate = runCatching { URI("https://$value") }.getOrNull() ?: return null
-        if (candidate.host.isNullOrBlank()) return null
-        return candidate.toASCIIString()
+        val host = candidate.host ?: return null
+        val asciiHost = runCatching { IDN.toASCII(host) }.getOrNull() ?: return null
+        if (asciiHost.isBlank()) return null
+        val port = if (candidate.port > 0) ":${candidate.port}" else ""
+        val tail = buildString {
+            append(candidate.rawPath.orEmpty())
+            append(candidate.rawQuery?.let { "?$it" }.orEmpty())
+            append(candidate.rawFragment?.let { "#$it" }.orEmpty())
+        }
+        return "https://$asciiHost$port$tail"
     }
 
     /** Builds the URL of a plain web search phrase. */
