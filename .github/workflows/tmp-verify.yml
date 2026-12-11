@@ -21,6 +21,12 @@ jobs:
       - name: assemble
         if: always()
         run: ./gradlew --console=plain assembleDebug 2>&1 | tee assemble.log
+      - name: errors only
+        if: always()
+        run: |
+          grep -a -n -E "(FAILED|e: file|error:)" tests.log assemble.log | head -60 > errs.txt || true
+          echo "--- errs start ---"; cat errs.txt; echo "--- errs end ---"
+          tail -12 tests.log; echo "---"; tail -12 assemble.log
       - name: report
         if: always()
         run: |
