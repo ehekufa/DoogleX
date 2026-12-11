@@ -25,8 +25,19 @@ jobs:
             echo "EXIT=$status"
             echo '```'
             grep -a -n -E "FAILED|e: file|error:|There were failing tests" build.log | head -40
+            echo '... failures ...'
+            for f in app/build/test-results/testDebugUnitTest/*.xml; do
+              python3 -c "
+import sys, xml.etree.ElementTree as ET
+root = ET.parse(sys.argv[1]).getroot()
+for tc in root.iter('testcase'):
+    for bad in list(tc.iter('failure')) + list(tc.iter('error')):
+        print('###', tc.get('classname'), '>', tc.get('name'))
+        print((bad.get('message') or '')[:600])
+" "$f"
+            done
             echo '... tail ...'
-            tail -c 2500 build.log
+            tail -c 800 build.log
             echo '```'
           } > report.md
           gh api -X POST "repos/${{ github.repository }}/commits/$(git rev-parse HEAD)/comments" \
