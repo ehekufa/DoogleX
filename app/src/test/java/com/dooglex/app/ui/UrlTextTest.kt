@@ -16,7 +16,7 @@ class UrlTextTest {
     fun `accepts bare hosts with a real top-level domain`() {
         assertEquals("https://github.com/ehekufa/DoogleX", UrlText.supportedOrNull("github.com/ehekufa/DoogleX"))
         assertEquals("https://example.org", UrlText.supportedOrNull("example.org"))
-        assertEquals("https://xn--80ak6aa92e.com", UrlText.supportedOrNull("пример.com"))
+        assertEquals("https://xn--e1afmkfd.com", UrlText.supportedOrNull("пример.com"))
     }
 
     @Test

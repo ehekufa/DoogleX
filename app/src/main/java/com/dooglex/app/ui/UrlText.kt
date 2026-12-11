@@ -9,8 +9,12 @@ import java.nio.charset.StandardCharsets
  * another app. Only http/https URLs survive; everything else stays a search phrase.
  */
 internal object UrlText {
-    // A bare host is treated as a link only when its last label looks like a top-level domain.
-    private val bareHost = Regex("^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,24}(:\\d{1,5})?(?=[/?#]|$)")
+    // A bare host is treated as a link only when its last label looks like a top-level
+    // domain; letters and digits also cover internationalised domains (IDN).
+    private val bareHost =
+        Regex(
+            "^[\\p{L}\\p{N}-]+(\\.[\\p{L}\\p{N}-]+)*\\.[\\p{L}]{2,24}(:\\d{1,5})?(?=[/?#]|$)",
+        )
     private val httpScheme = Regex("^https?://", RegexOption.IGNORE_CASE)
 
     /** Returns the HTTPS form of [raw] or null when it is not a web address. */

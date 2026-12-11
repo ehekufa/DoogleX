@@ -358,10 +358,14 @@ internal fun homeSubtitle(count: Int): String {
 
 /** "3 раза · сегодня" style summary under the phrase. */
 internal fun historyMeta(entry: HistoryEntry, now: Long = System.currentTimeMillis()): String {
+    val count = entry.hits.coerceAtLeast(1)
+    val lastTwo = count % 100
+    val last = count % 10
     val hits = when {
-        entry.hits <= 1 -> "1 раз"
-        entry.hits % 10 == 1 && entry.hits % 100 != 11 -> "${entry.hits} раз"
-        else -> "${entry.hits} раза"
+        lastTwo in 11..14 -> "$count раз"
+        last == 1 -> "$count раз"
+        last in 2..4 -> "$count раза"
+        else -> "$count раз"
     }
     val day = entry.lastUsedAt.takeIf { it > 0 }?.let { relativeDay(it, now) }
     return if (day == null) hits else "$hits · $day"
