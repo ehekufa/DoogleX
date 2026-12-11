@@ -216,16 +216,6 @@ fun WebPageScreen(
         displayTab(newTab)
     }
 
-    // Loads the requested page into a fresh tab of the existing browser session.
-    fun openInNewTab(url: String) {
-        if (tabs.size >= MAX_TABS) {
-            openNewTab()
-            return
-        }
-        openNewTab()
-        submitAddressTo(url)
-    }
-
     fun submitAddressTo(rawInput: String) {
         val targetUrl = BrowserAddress.resolve(rawInput) ?: return
         val tab = currentTab() ?: return
@@ -248,6 +238,16 @@ fun WebPageScreen(
         isLoading = true
         webView?.stopLoading()
         webView?.loadUrl(targetUrl)
+    }
+
+    // Loads the requested page into a fresh tab of the existing browser session.
+    fun openInNewTab(url: String) {
+        if (tabs.size >= MAX_TABS) {
+            openNewTab()
+            return
+        }
+        openNewTab()
+        submitAddressTo(url)
     }
 
     LaunchedEffect(Unit) {

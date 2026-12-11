@@ -9,7 +9,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.dooglex.app.model.AccentPalette
 import com.dooglex.app.model.DohProvider
-
+import com.dooglex.app.model.HistoryEntry
 import com.dooglex.app.model.InterfaceStyle
 import com.dooglex.app.model.SearchResult
 import com.dooglex.app.model.ThemeMode
