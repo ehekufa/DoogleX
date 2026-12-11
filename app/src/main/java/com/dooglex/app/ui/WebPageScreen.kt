@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -52,6 +53,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -81,6 +83,7 @@ fun WebPageScreen(
     pageSettings: WebPageSettings,
     onClose: () -> Unit,
     onOpenExternal: (String) -> Unit,
+    startInNewTab: Boolean = false,
 ) {
     val context = LocalContext.current
     val iconDataUri = remember {
@@ -111,16 +114,21 @@ fun WebPageScreen(
         )
     }
     val initialHost = Uri.parse(initialUrl).host
+    // A new tab is opened empty, so the page history stays per tab.
     val firstTab = remember {
-        BrowserTab(FIRST_TAB_ID, initialHost ?: "DoogleX", initialUrl)
+        if (startInNewTab) {
+            BrowserTab(FIRST_TAB_ID, initialHost ?: "DoogleX", null)
+        } else {
+            BrowserTab(FIRST_TAB_ID, initialHost ?: "DoogleX", initialUrl)
+        }
     }
     var tabs by remember { mutableStateOf(listOf(firstTab)) }
     var activeTabId by remember { mutableLongStateOf(FIRST_TAB_ID) }
     var nextTabId by remember { mutableLongStateOf(FIRST_TAB_ID + 1) }
     var webView by remember { mutableStateOf<WebView?>(null) }
-    var currentUrl by remember { mutableStateOf(initialUrl) }
+    var currentUrl by remember { mutableStateOf(if (startInNewTab) "" else initialUrl) }
     var pageTitle by remember { mutableStateOf(initialHost ?: "DoogleX") }
-    var addressInput by remember { mutableStateOf(initialUrl) }
+    var addressInput by remember { mutableStateOf(if (startInNewTab) "" else initialUrl) }
     var addressEditing by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }
     var hasError by remember { mutableStateOf(false) }
@@ -208,6 +216,44 @@ fun WebPageScreen(
         displayTab(newTab)
     }
 
+    // Loads the requested page into a fresh tab of the existing browser session.
+    fun openInNewTab(url: String) {
+        if (tabs.size >= MAX_TABS) {
+            openNewTab()
+            return
+        }
+        openNewTab()
+        submitAddressTo(url)
+    }
+
+    fun submitAddressTo(rawInput: String) {
+        val targetUrl = BrowserAddress.resolve(rawInput) ?: return
+        val tab = currentTab() ?: return
+        val host = Uri.parse(targetUrl).host
+        tabs = tabs.map { item ->
+            if (item.id == tab.id) {
+                item.copy(title = host ?: "DoogleX", url = targetUrl, history = null)
+            } else {
+                item
+            }
+        }
+        currentUrl = targetUrl
+        pageTitle = host ?: "DoogleX"
+        addressInput = targetUrl
+        addressEditing = false
+        currentPageHost.set(host)
+        blockedTrackerCount.set(0)
+        blockedTrackers = 0
+        hasError = false
+        isLoading = true
+        webView?.stopLoading()
+        webView?.loadUrl(targetUrl)
+    }
+
+    LaunchedEffect(Unit) {
+        if (startInNewTab) submitAddressTo(initialUrl)
+    }
+
     fun closeTab(tab: BrowserTab) {
         if (tabs.size <= 1) {
             onClose()
@@ -240,8 +286,7 @@ fun WebPageScreen(
     }
 
     fun submitAddress() {
-        val targetUrl = BrowserAddress.resolve(addressInput)
-        if (targetUrl == null) {
+        if (BrowserAddress.resolve(addressInput) == null) {
             Toast.makeText(
                 context,
                 "Введите корректный HTTP/HTTPS URL или поисковый запрос",
@@ -251,26 +296,7 @@ fun WebPageScreen(
             addressEditing = false
             return
         }
-        val tab = currentTab() ?: return
-        val host = Uri.parse(targetUrl).host
-        tabs = tabs.map { item ->
-            if (item.id == tab.id) {
-                item.copy(title = host ?: "DoogleX", url = targetUrl, history = null)
-            } else {
-                item
-            }
-        }
-        currentUrl = targetUrl
-        pageTitle = host ?: "DoogleX"
-        addressInput = targetUrl
-        addressEditing = false
-        currentPageHost.set(host)
-        blockedTrackerCount.set(0)
-        blockedTrackers = 0
-        hasError = false
-        isLoading = true
-        webView?.stopLoading()
-        webView?.loadUrl(targetUrl)
+        submitAddressTo(addressInput)
     }
 
     fun resetPrivateSession() {
@@ -337,6 +363,15 @@ fun WebPageScreen(
                         enabled = shownTab.url != null,
                     ) {
                         Icon(Icons.Outlined.Refresh, contentDescription = "Обновить страницу")
+                    }
+                    IconButton(
+                        onClick = { shareLink(context, pageTitle, currentUrl) },
+                        enabled = currentUrl.isNotBlank(),
+                    ) {
+                        Icon(
+                            Icons.Outlined.Share,
+                            contentDescription = "Поделиться страницей",
+                        )
                     }
                     IconButton(
                         onClick = { onOpenExternal(currentUrl) },

@@ -48,6 +48,7 @@ class WebActivity : ComponentActivity() {
                     pageSettings = preferences.webSettings,
                     onClose = { finish() },
                     onOpenExternal = { url -> openExternal(url) },
+                    startInNewTab = intent.getBooleanExtra(EXTRA_NEW_TAB, false),
                 )
             }
         }
@@ -63,9 +64,12 @@ class WebActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_URL = "com.dooglex.app.extra.URL"
+        private const val EXTRA_NEW_TAB = "com.dooglex.app.extra.NEW_TAB"
 
-        fun createIntent(context: Context, url: String): Intent =
-            Intent(context, WebActivity::class.java).putExtra(EXTRA_URL, url)
+        fun createIntent(context: Context, url: String, newTab: Boolean = false): Intent =
+            Intent(context, WebActivity::class.java)
+                .putExtra(EXTRA_URL, url)
+                .putExtra(EXTRA_NEW_TAB, newTab)
     }
 }
 

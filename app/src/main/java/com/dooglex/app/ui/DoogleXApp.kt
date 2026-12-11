@@ -2,6 +2,7 @@ package com.dooglex.app.ui
 
 import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -38,10 +39,13 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Visibility
@@ -52,6 +56,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -68,6 +74,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,16 +82,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dooglex.app.R
@@ -93,6 +104,7 @@ import com.dooglex.app.model.AccentPalette
 import com.dooglex.app.model.AppTab
 import com.dooglex.app.model.DohProvider
 import com.dooglex.app.model.DoogleXUiState
+import com.dooglex.app.model.HistoryEntry
 import com.dooglex.app.model.InterfaceStyle
 import com.dooglex.app.model.SearchResult
 import com.dooglex.app.model.SearchUiState
@@ -122,6 +134,11 @@ fun DoogleXApp(
     onWebSettingsChange: (WebPageSettings) -> Unit,
     onResetCustomization: () -> Unit,
     onClearHistory: () -> Unit,
+    onRemoveHistoryEntry: (HistoryEntry) -> Unit = {},
+    onToggleHistoryPinned: (HistoryEntry) -> Unit = { _ -> },
+    onDismissSuggestions: () -> Unit = {},
+    incomingQuery: String? = null,
+    onIncomingQueryHandled: () -> Unit = {},
 ) {
     val context = LocalContext.current
 
@@ -132,6 +149,22 @@ fun DoogleXApp(
         } else {
             onSearch(value)
         }
+    }
+
+    fun handleResultAction(action: ResultAction, result: SearchResult) {
+        when (action) {
+            ResultAction.OPEN_IN_APP -> openWebsite(context, result.url)
+            ResultAction.OPEN_IN_NEW_TAB -> openWebsite(context, result.url, newTab = true)
+            ResultAction.COPY_LINK -> copyLink(context, result.url)
+            ResultAction.SHARE -> shareLink(context, result.title, result.url)
+        }
+    }
+
+    // Text or a link handed over by another app through ACTION_PROCESS_TEXT / ACTION_SEND.
+    LaunchedEffect(incomingQuery) {
+        val incoming = incomingQuery ?: return@LaunchedEffect
+        onIncomingQueryHandled()
+        submitSearchOrAddress(incoming)
     }
 
     Scaffold(
@@ -158,6 +191,8 @@ fun DoogleXApp(
                             onSearch = ::submitSearchOrAddress,
                             onSettingsClick = { onTabSelected(AppTab.SETTINGS) },
                             onClearHistory = onClearHistory,
+                            onOpenHistory = { onTabSelected(AppTab.HISTORY) },
+                            onDismissSuggestions = onDismissSuggestions,
                         )
                     } else {
                         SearchResultsScreen(
@@ -168,6 +203,8 @@ fun DoogleXApp(
                             onBackToHome = onBackToHome,
                             onOpenResult = { result -> openWebsite(context, result.url) },
                             onToggleSaved = onToggleSaved,
+                            onResultAction = ::handleResultAction,
+                            onDismissSuggestions = onDismissSuggestions,
                             compact = state.compactResults,
                         )
                     }
@@ -177,8 +214,19 @@ fun DoogleXApp(
                     savedResults = state.savedResults,
                     onOpenResult = { result -> openWebsite(context, result.url) },
                     onToggleSaved = onToggleSaved,
+                    onResultAction = ::handleResultAction,
                     onExploreClick = { onTabSelected(AppTab.SEARCH) },
                     compact = state.compactResults,
+                )
+
+                AppTab.HISTORY -> HistoryScreen(
+                    history = state.history,
+                    historyEnabled = state.historyEnabled,
+                    onSearch = { query -> submitSearchOrAddress(query) },
+                    onRemove = onRemoveHistoryEntry,
+                    onTogglePinned = onToggleHistoryPinned,
+                    onClearHistory = onClearHistory,
+                    onExploreClick = { onTabSelected(AppTab.SEARCH) },
                 )
 
                 AppTab.STYLE -> CustomizationScreen(
@@ -252,6 +300,18 @@ private fun DoogleXBottomBar(
             colors = navigationItemColors(),
         )
         NavigationBarItem(
+            selected = selectedTab == AppTab.HISTORY,
+            onClick = { onTabSelected(AppTab.HISTORY) },
+            icon = { Icon(Icons.Outlined.History, contentDescription = null) },
+            label = { Text(
+                "История",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelSmall,
+            ) },
+            colors = navigationItemColors(),
+        )
+        NavigationBarItem(
             selected = selectedTab == AppTab.STYLE,
             onClick = { onTabSelected(AppTab.STYLE) },
             icon = { Icon(Icons.Outlined.Palette, contentDescription = null) },
@@ -295,6 +355,8 @@ private fun SearchHomeScreen(
     onSearch: (String) -> Unit,
     onSettingsClick: () -> Unit,
     onClearHistory: () -> Unit,
+    onOpenHistory: () -> Unit,
+    onDismissSuggestions: () -> Unit,
 ) {
     val suggestions = listOf(
         "Новости технологий",
@@ -358,6 +420,10 @@ private fun SearchHomeScreen(
                 value = state.query,
                 onValueChange = onQueryChange,
                 onSearch = { onSearch(state.query) },
+                onDismissSuggestions = onDismissSuggestions,
+                showAutocomplete = state.showSuggestions,
+                autocomplete = state.suggestions,
+                onAutocompletePick = { phrase -> onSearch(phrase) },
             )
         }
 
@@ -405,18 +471,21 @@ private fun SearchHomeScreen(
                         TextButton(onClick = onClearHistory) {
                             Text("Очистить")
                         }
+                        TextButton(onClick = onOpenHistory) {
+                            Text("Все")
+                        }
                     }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        state.history.take(6).forEach { query ->
+                        state.history.take(6).forEach { entry ->
                             FilterChip(
                                 selected = false,
-                                onClick = { onSearch(query) },
+                                onClick = { onSearch(entry.query) },
                                 label = {
                                     Text(
-                                        query,
+                                        entry.query,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -506,83 +575,167 @@ private fun SearchField(
     value: String,
     onValueChange: (String) -> Unit,
     onSearch: () -> Unit,
+    onDismissSuggestions: () -> Unit = {},
+    showAutocomplete: Boolean = false,
+    autocomplete: List<String> = emptyList(),
+    onAutocompletePick: (String) -> Unit = {},
 ) {
     val focusManager = LocalFocusManager.current
+    var focused by remember { mutableStateOf(false) }
     val submit = {
         if (value.isNotBlank()) {
             focusManager.clearFocus()
+            onDismissSuggestions()
             onSearch()
         }
     }
+    val pick = { phrase: String ->
+        focusManager.clearFocus()
+        onDismissSuggestions()
+        onAutocompletePick(phrase)
+    }
+    val visibleSuggestions = if (showAutocomplete && focused) autocomplete else emptyList()
 
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 64.dp),
-        placeholder = {
-            Text(
-                "Поиск или URL",
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
-        leadingIcon = {
-            Icon(
-                Icons.Outlined.Search,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        },
-        trailingIcon = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (value.isNotEmpty()) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 64.dp)
+                .onFocusChanged { state -> focused = state.isFocused },
+            placeholder = {
+                Text(
+                    "Поиск или URL",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    Icons.Outlined.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            trailingIcon = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (value.isNotEmpty()) {
+                        IconButton(
+                            onClick = { onValueChange("") },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                Icons.Outlined.Close,
+                                contentDescription = "Очистить запрос",
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                    }
                     IconButton(
-                        onClick = { onValueChange("") },
-                        modifier = Modifier.size(36.dp),
+                        onClick = submit,
+                        enabled = value.isNotBlank(),
+                        modifier = Modifier
+                            .padding(end = 8.dp)
+                            .size(42.dp)
+                            .background(
+                                if (value.isNotBlank()) MaterialTheme.colorScheme.onBackground
+                                else MaterialTheme.colorScheme.surfaceVariant,
+                                CircleShape,
+                            ),
                     ) {
                         Icon(
-                            Icons.Outlined.Close,
-                            contentDescription = "Очистить запрос",
-                            modifier = Modifier.size(19.dp),
+                            Icons.Outlined.ArrowForward,
+                            contentDescription = "Найти или открыть URL",
+                            tint = if (value.isNotBlank()) MaterialTheme.colorScheme.background
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
-                IconButton(
-                    onClick = submit,
-                    enabled = value.isNotBlank(),
-                    modifier = Modifier
-                        .padding(end = 8.dp)
-                        .size(42.dp)
-                        .background(
-                            if (value.isNotBlank()) MaterialTheme.colorScheme.onBackground
-                            else MaterialTheme.colorScheme.surfaceVariant,
-                            CircleShape,
-                        ),
-                ) {
-                    Icon(
-                        Icons.Outlined.ArrowForward,
-                        contentDescription = "Найти или открыть URL",
-                        tint = if (value.isNotBlank()) MaterialTheme.colorScheme.background
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
+            },
+            shape = RoundedCornerShape(22.dp),
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { submit() }),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                cursorColor = MaterialTheme.colorScheme.primary,
+            ),
+        )
+
+        if (visibleSuggestions.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.outline.copy(alpha = 0.7f),
+                ),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    visibleSuggestions.forEachIndexed { index, phrase ->
+                        SuggestionRow(
+                            phrase = phrase,
+                            prefix = value.trim(),
+                            onClick = { pick(phrase) },
+                        )
+                        if (index != visibleSuggestions.lastIndex) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+                            )
+                        }
+                    }
                 }
             }
-        },
-        shape = RoundedCornerShape(22.dp),
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { submit() }),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surface,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-            focusedBorderColor = MaterialTheme.colorScheme.primary,
-            unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-            cursorColor = MaterialTheme.colorScheme.primary,
-        ),
-    )
+        }
+    }
+}
+
+/** One autocomplete row; the typed prefix stays in the accent colour. */
+@Composable
+private fun SuggestionRow(phrase: String, prefix: String, onClick: () -> Unit) {
+    val text = remember(phrase, prefix) {
+        buildAnnotatedString {
+            val start = prefix.length
+            if (start in 1..phrase.length &&
+                phrase.substring(0, start).equals(prefix, ignoreCase = true)
+            ) {
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                    append(phrase.substring(0, start))
+                }
+                append(phrase.substring(start))
+            } else {
+                append(phrase)
+            }
+        }
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.Outlined.Search,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+    }
 }
 
 @Composable
@@ -663,6 +816,8 @@ private fun SearchResultsScreen(
     onBackToHome: () -> Unit,
     onOpenResult: (SearchResult) -> Unit,
     onToggleSaved: (SearchResult) -> Unit,
+    onResultAction: (ResultAction, SearchResult) -> Unit,
+    onDismissSuggestions: () -> Unit,
     compact: Boolean,
 ) {
     LazyColumn(
@@ -693,6 +848,10 @@ private fun SearchResultsScreen(
                 value = state.query,
                 onValueChange = onQueryChange,
                 onSearch = { onSearch(state.query) },
+                onDismissSuggestions = onDismissSuggestions,
+                showAutocomplete = state.showSuggestions,
+                autocomplete = state.suggestions,
+                onAutocompletePick = { phrase -> onSearch(phrase) },
             )
         }
 
@@ -725,6 +884,7 @@ private fun SearchResultsScreen(
                             saved = state.savedResults.any { it.url == result.url },
                             onClick = { onOpenResult(result) },
                             onToggleSaved = { onToggleSaved(result) },
+                            onAction = { action -> onResultAction(action, result) },
                             compact = compact,
                         )
                     }
@@ -869,8 +1029,10 @@ private fun ResultCard(
     saved: Boolean,
     onClick: () -> Unit,
     onToggleSaved: () -> Unit,
+    onAction: (ResultAction) -> Unit,
     compact: Boolean,
 ) {
+    var menuOpen by remember { mutableStateOf(false) }
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
@@ -916,6 +1078,49 @@ private fun ResultCard(
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(21.dp),
                     )
+                }
+                Box {
+                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(38.dp)) {
+                        Icon(
+                            Icons.Outlined.MoreVert,
+                            contentDescription = "Действия с результатом",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(21.dp),
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuOpen,
+                        onDismissRequest = { menuOpen = false },
+                    ) {
+                        ResultMenuItem(
+                            icon = Icons.Outlined.OpenInNew,
+                            label = "Открыть в новой вкладке",
+                        ) {
+                            menuOpen = false
+                            onAction(ResultAction.OPEN_IN_NEW_TAB)
+                        }
+                        ResultMenuItem(
+                            icon = Icons.Outlined.ContentCopy,
+                            label = "Скопировать ссылку",
+                        ) {
+                            menuOpen = false
+                            onAction(ResultAction.COPY_LINK)
+                        }
+                        ResultMenuItem(
+                            icon = Icons.Outlined.Share,
+                            label = "Поделиться",
+                        ) {
+                            menuOpen = false
+                            onAction(ResultAction.SHARE)
+                        }
+                        ResultMenuItem(
+                            icon = Icons.Outlined.OpenInNew,
+                            label = "Открыть во внешнем браузере",
+                        ) {
+                            menuOpen = false
+                            openWebsite(LocalContext.current, result.url, external = true)
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
@@ -964,6 +1169,21 @@ private fun ResultCard(
             }
         }
     }
+}
+
+@Composable
+private fun ResultMenuItem(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    DropdownMenuItem(
+        text = { Text(label) },
+        onClick = onClick,
+        leadingIcon = {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+        },
+    )
 }
 
 @Composable
@@ -1023,6 +1243,7 @@ private fun SavedScreen(
     savedResults: List<SearchResult>,
     onOpenResult: (SearchResult) -> Unit,
     onToggleSaved: (SearchResult) -> Unit,
+    onResultAction: (ResultAction, SearchResult) -> Unit,
     onExploreClick: () -> Unit,
     compact: Boolean,
 ) {
@@ -1062,6 +1283,7 @@ private fun SavedScreen(
                     saved = true,
                     onClick = { onOpenResult(result) },
                     onToggleSaved = { onToggleSaved(result) },
+                    onAction = { action -> onResultAction(action, result) },
                     compact = compact,
                 )
             }
@@ -1578,9 +1800,13 @@ private fun formatResultCount(count: Int): String {
     return "$count $word"
 }
 
-private fun openWebsite(context: Context, url: String) {
+private fun openWebsite(context: Context, url: String, newTab: Boolean = false, external: Boolean = false) {
     try {
-        context.startActivity(WebActivity.createIntent(context, url))
+        if (external) {
+            context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+            return
+        }
+        context.startActivity(WebActivity.createIntent(context, url, newTab = newTab))
     } catch (_: ActivityNotFoundException) {
         Toast.makeText(context, "Не удалось открыть страницу в DoogleX", Toast.LENGTH_SHORT).show()
     }

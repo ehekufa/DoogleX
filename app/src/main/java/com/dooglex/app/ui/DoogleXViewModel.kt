@@ -7,10 +7,12 @@ import com.dooglex.app.data.DoogleXMetaSearchRepository
 import com.dooglex.app.data.GoogleSearchErrors
 import com.dooglex.app.data.MetaSearchResultMerger
 import com.dooglex.app.data.PreferencesStore
+import com.dooglex.app.data.sortedHistory
 import com.dooglex.app.model.AccentPalette
 import com.dooglex.app.model.AppTab
 import com.dooglex.app.model.DohProvider
 import com.dooglex.app.model.DoogleXUiState
+import com.dooglex.app.model.HistoryEntry
 import com.dooglex.app.model.InterfaceStyle
 import com.dooglex.app.model.SearchResult
 import com.dooglex.app.model.SearchUiState
@@ -18,6 +20,7 @@ import com.dooglex.app.model.ThemeMode
 import com.dooglex.app.model.WebPageSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,6 +33,7 @@ class DoogleXViewModel(application: Application) : AndroidViewModel(application)
     private val mutableUiState = MutableStateFlow(DoogleXUiState())
     private var searchJob: Job? = null
     private var loadMoreJob: Job? = null
+    private var suggestionJob: Job? = null
     private var searchGeneration = 0L
 
     val uiState: StateFlow<DoogleXUiState> = mutableUiState.asStateFlow()
@@ -62,6 +66,45 @@ class DoogleXViewModel(application: Application) : AndroidViewModel(application)
 
     fun onQueryChange(query: String) {
         mutableUiState.update { it.copy(query = query) }
+        requestSuggestions(query)
+    }
+
+    /**
+     * Debounced autocomplete. A new keystroke cancels the pending request, so the old
+     * answer never overwrites the drop-down of a newer prefix.
+     */
+    private fun requestSuggestions(query: String) {
+        suggestionJob?.cancel()
+        val prefix = query.trim()
+        if (prefix.length < MIN_SUGGEST_QUERY || !mutableUiState.value.showSuggestions) {
+            mutableUiState.update { it.copy(suggestions = emptyList()) }
+            return
+        }
+        val config = mutableUiState.value
+        suggestionJob = viewModelScope.launch {
+            delay(SUGGESTION_DEBOUNCE_MS)
+            val suggestions = try {
+                repository.suggest(
+                    query = prefix,
+                    safeSearch = config.safeSearchEnabled,
+                    useDoh = config.dohEnabled,
+                    dohProvider = config.dohProvider,
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                emptyList()
+            }
+            mutableUiState.update { state ->
+                if (state.query.trim() == prefix) state.copy(suggestions = suggestions) else state
+            }
+        }
+    }
+
+    /** Clears the drop-down, for example when the field loses focus or a search starts. */
+    fun dismissSuggestions() {
+        suggestionJob?.cancel()
+        mutableUiState.update { it.copy(suggestions = emptyList()) }
     }
 
     fun selectTab(tab: AppTab) {
@@ -76,10 +119,12 @@ class DoogleXViewModel(application: Application) : AndroidViewModel(application)
         loadMoreJob?.cancel()
         val generation = ++searchGeneration
         val config = mutableUiState.value
+        suggestionJob?.cancel()
         mutableUiState.update {
             it.copy(
                 query = query,
                 activeQuery = query,
+                suggestions = emptyList(),
                 selectedTab = AppTab.SEARCH,
                 searchState = SearchUiState.Loading,
             )
@@ -320,5 +365,25 @@ class DoogleXViewModel(application: Application) : AndroidViewModel(application)
     fun clearHistory() {
         mutableUiState.update { it.copy(history = emptyList()) }
         viewModelScope.launch { preferencesStore.clearHistory() }
+    }
+
+    fun removeHistoryEntry(entry: HistoryEntry) {
+        mutableUiState.update { state ->
+            state.copy(history = state.history.filterNot { it.query == entry.query })
+        }
+        viewModelScope.launch { preferencesStore.removeHistory(entry.query) }
+    }
+
+    fun setHistoryPinned(entry: HistoryEntry, pinned: Boolean) {
+        val updated = mutableUiState.value.history
+            .map { item -> if (item.query == entry.query) item.copy(pinned = pinned) else item }
+            .sortedHistory()
+        mutableUiState.update { it.copy(history = updated) }
+        viewModelScope.launch { preferencesStore.setHistoryPinned(entry.query, pinned) }
+    }
+
+    private companion object {
+        const val SUGGESTION_DEBOUNCE_MS = 260L
+        const val MIN_SUGGEST_QUERY = 2
     }
 }

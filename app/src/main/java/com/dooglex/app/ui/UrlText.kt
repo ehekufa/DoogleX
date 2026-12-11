@@ -1,0 +1,39 @@
+package com.dooglex.app.ui
+
+import java.net.URI
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+
+/**
+ * Classifies plain text that arrives from the clipboard, the text selection menu or
+ * another app. Only http/https URLs survive; everything else stays a search phrase.
+ */
+internal object UrlText {
+    // A bare host is treated as a link only when its last label looks like a top-level domain.
+    private val bareHost = Regex("^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,24}(:\\d{1,5})?(?=[/?#]|$)")
+    private val httpScheme = Regex("^https?://", RegexOption.IGNORE_CASE)
+
+    /** Returns the HTTPS form of [raw] or null when it is not a web address. */
+    fun supportedOrNull(raw: String): String? {
+        val value = raw.trim()
+        if (value.isEmpty() || value.length > MAX_URL_LENGTH) return null
+        if (httpScheme.containsMatchIn(value)) {
+            return BrowserAddress.directUrlOrNull(value)
+        }
+        if (value.any(Char::isWhitespace)) return null
+        if (!bareHost.containsMatchIn(value)) return null
+        val candidate = runCatching { URI("https://$value") }.getOrNull() ?: return null
+        if (candidate.host.isNullOrBlank()) return null
+        return candidate.toASCIIString()
+    }
+
+    /** Builds the URL of a plain web search phrase. */
+    fun searchUrl(query: String): String {
+        val encoded = URLEncoder.encode(query.trim(), StandardCharsets.UTF_8.name())
+            .replace("+", "%20")
+        return "$SEARCH_BASE$encoded"
+    }
+
+    private const val MAX_URL_LENGTH = 2_048
+    private const val SEARCH_BASE = "https://duckduckgo.com/?q="
+}

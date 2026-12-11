@@ -37,6 +37,7 @@ enum class DohProvider {
 enum class AppTab {
     SEARCH,
     SAVED,
+    HISTORY,
     STYLE,
     SETTINGS,
 }
@@ -79,9 +80,10 @@ sealed interface SearchUiState {
 data class DoogleXUiState(
     val query: String = "",
     val activeQuery: String = "",
+    val suggestions: List<String> = emptyList(),
     val selectedTab: AppTab = AppTab.SEARCH,
     val searchState: SearchUiState = SearchUiState.Idle,
-    val history: List<String> = emptyList(),
+    val history: List<HistoryEntry> = emptyList(),
     val savedResults: List<SearchResult> = emptyList(),
     val historyEnabled: Boolean = false,
     val safeSearchEnabled: Boolean = true,

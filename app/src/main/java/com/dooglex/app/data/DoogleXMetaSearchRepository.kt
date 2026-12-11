@@ -133,6 +133,35 @@ class DoogleXMetaSearchRepository {
         )
     }
 
+    /**
+     * Autocomplete candidates for the search field. Both providers are keyless and read-only;
+     * failures are silent so typing never blocks on the network.
+     */
+    internal suspend fun suggest(
+        query: String,
+        safeSearch: Boolean,
+        useDoh: Boolean,
+        dohProvider: DohProvider,
+    ): List<String> = withContext(Dispatchers.IO) {
+        val prefix = query.trim()
+        if (prefix.length < MIN_SUGGEST_QUERY) return@withContext emptyList()
+        val client = if (useDoh) dohClient(dohProvider) else systemDnsClient
+        // The blocking calls run on Dispatchers.IO; the awaits only collect their results.
+        val wikipedia = async(Dispatchers.IO) {
+            fetchSource {
+                MetaSourceResults(MetaSource.WIKIPEDIA, fetchWikipediaSuggestions(client, prefix))
+            }?.results.orEmpty().map { it.title }
+        }
+        val mojeek = async(Dispatchers.IO) {
+            fetchSource {
+                MetaSourceResults(MetaSource.MOJEEK, fetchMojeekSuggestions(client, prefix))
+            }?.results.orEmpty().map { it.title }
+        }
+        val phrases = (if (safeSearch) SafeSearchFilter.filter(wikipedia.await()) else wikipedia.await()) +
+            (if (safeSearch) SafeSearchFilter.filter(mojeek.await()) else mojeek.await())
+        MetaSearchResultMerger.dedupeSuggestions(phrases, MAX_SUGGESTIONS)
+    }
+
     internal suspend fun loadGoogleResults(
         query: String,
         start: Int,
@@ -202,6 +231,28 @@ class DoogleXMetaSearchRepository {
             .build()
         return fetch(client, url, "application/json") { body, _ ->
             WikipediaParser.parse(body)
+        }
+    }
+
+    private fun fetchWikipediaSuggestions(client: OkHttpClient, query: String): List<SearchResult> {
+        val url = WIKIPEDIA_ENDPOINT.newBuilder()
+            .addQueryParameter("action", "opensearch")
+            .addQueryParameter("search", query)
+            .addQueryParameter("limit", MAX_SUGGESTIONS.toString())
+            .addQueryParameter("namespace", "0")
+            .addQueryParameter("format", "json")
+            .build()
+        return fetch(client, url, "application/json") { body, _ ->
+            WikipediaOpenSearchParser.parse(body)
+        }
+    }
+
+    private fun fetchMojeekSuggestions(client: OkHttpClient, query: String): List<SearchResult> {
+        val url = MOJEEK_SUGGEST_ENDPOINT.newBuilder()
+            .addQueryParameter("q", query)
+            .build()
+        return fetch(client, url, "application/json") { body, _ ->
+            MojeekSuggestParser.parse(body)
         }
     }
 
@@ -285,8 +336,11 @@ class DoogleXMetaSearchRepository {
         val GOOGLE_ENDPOINT = "https://customsearch.googleapis.com/customsearch/v1".toHttpUrl()
         val MOJEEK_ENDPOINT = "https://www.mojeek.com/search".toHttpUrl()
         val WIKIPEDIA_ENDPOINT = "https://ru.wikipedia.org/w/api.php".toHttpUrl()
+        val MOJEEK_SUGGEST_ENDPOINT = "https://www.mojeek.com/suggest".toHttpUrl()
         val GITHUB_ENDPOINT = "https://api.github.com/search/repositories".toHttpUrl()
         const val USER_AGENT = "DoogleX/1.7 (Android; metasearch client)"
+        const val MIN_SUGGEST_QUERY = 2
+        const val MAX_SUGGESTIONS = 6
     }
 }
 
@@ -553,6 +607,19 @@ internal object MetaSearchResultMerger {
         return merged.values.toList()
     }
 
+    /** Removes blank and repeated suggestions while keeping the provider order. */
+    fun dedupeSuggestions(candidates: List<String>, limit: Int): List<String> = buildList {
+        candidates.forEach { candidate ->
+            val clean = candidate.trim()
+            if (clean.isNotEmpty() &&
+                clean.length <= 120 &&
+                none { it.equals(clean, ignoreCase = true) }
+            ) {
+                add(clean)
+            }
+        }
+    }.take(limit)
+
     private fun combineSources(first: String, second: String): String {
         val labels = (first.split(" + ") + second.split(" + "))
             .filter { it.isNotBlank() }
@@ -562,6 +629,37 @@ internal object MetaSearchResultMerger {
             MetaSource.entries.any { it.displayName == label }
         }.sorted()
         return (known + unknown).joinToString(" + ")
+    }
+}
+
+/** Keyless autocomplete sources: Wikipedia OpenSearch and Mojeek suggestions. */
+internal object WikipediaOpenSearchParser {
+    /** OpenSearch format: ["query", ["title", ...], ["description", ...], ["url", ...]]. */
+    fun parse(json: String): List<SearchResult> {
+        val root = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
+        val titles = root.optJSONArray(1) ?: return emptyList()
+        return buildList {
+            for (index in 0 until titles.length()) {
+                val title = titles.optString(index).trim()
+                if (title.isBlank()) continue
+                add(SearchResult(title = title, url = title, domain = "", snippet = ""))
+            }
+        }
+    }
+}
+
+internal object MojeekSuggestParser {
+    /** Mojeek returns ["query", ["suggestion", ...]] with query encoded with "+". */
+    fun parse(json: String): List<SearchResult> {
+        val root = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
+        val suggestions = root.optJSONArray(1) ?: return emptyList()
+        return buildList {
+            for (index in 0 until suggestions.length()) {
+                val phrase = suggestions.optString(index).trim()
+                if (phrase.isBlank()) continue
+                add(SearchResult(title = phrase, url = phrase, domain = "", snippet = ""))
+            }
+        }
     }
 }
 

@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.dooglex.app.model.AccentPalette
 import com.dooglex.app.model.DohProvider
+
 import com.dooglex.app.model.InterfaceStyle
 import com.dooglex.app.model.SearchResult
 import com.dooglex.app.model.ThemeMode
@@ -21,7 +22,7 @@ import org.json.JSONObject
 private val Context.doogleXDataStore by preferencesDataStore(name = "dooglex_preferences")
 
 data class StoredPreferences(
-    val history: List<String> = emptyList(),
+    val history: List<HistoryEntry> = emptyList(),
     val savedResults: List<SearchResult> = emptyList(),
     val historyEnabled: Boolean = false,
     val safeSearchEnabled: Boolean = true,
@@ -66,7 +67,7 @@ class PreferencesStore(private val context: Context) {
 
     val preferences: Flow<StoredPreferences> = context.doogleXDataStore.data.map { values ->
         StoredPreferences(
-            history = decodeHistory(values[historyKey]),
+            history = HistoryCodec.decode(values[historyKey]),
             savedResults = decodeResults(values[savedResultsKey]),
             historyEnabled = values[historyEnabledKey] ?: false,
             safeSearchEnabled = values[safeSearchEnabledKey] ?: true,
@@ -103,13 +104,34 @@ class PreferencesStore(private val context: Context) {
         )
     }
 
-    suspend fun addHistory(query: String) {
+    /** Records a search phrase, bumping its hit counter and moving it to the top. */
+    suspend fun addHistory(query: String, now: Long = System.currentTimeMillis()) {
         context.doogleXDataStore.edit { values ->
-            val updated = buildList {
-                add(query)
-                addAll(decodeHistory(values[historyKey]).filterNot { it.equals(query, true) })
-            }.take(MAX_HISTORY_ITEMS)
-            values[historyKey] = JSONArray(updated).toString()
+            values[historyKey] = HistoryCodec.encode(
+                HistoryCodec.record(
+                    existing = HistoryCodec.decode(values[historyKey]),
+                    query = query,
+                    now = now,
+                    limit = MAX_HISTORY_ITEMS,
+                ),
+            )
+        }
+    }
+
+    /** Promotes or demotes a phrase; pinned phrases stay at the top of the list. */
+    suspend fun setHistoryPinned(query: String, pinned: Boolean) {
+        context.doogleXDataStore.edit { values ->
+            values[historyKey] = HistoryCodec.encode(
+                HistoryCodec.setPinned(HistoryCodec.decode(values[historyKey]), query, pinned),
+            )
+        }
+    }
+
+    suspend fun removeHistory(query: String) {
+        context.doogleXDataStore.edit { values ->
+            values[historyKey] = HistoryCodec.encode(
+                HistoryCodec.remove(HistoryCodec.decode(values[historyKey]), query),
+            )
         }
     }
 
@@ -219,15 +241,6 @@ class PreferencesStore(private val context: Context) {
         }
     }
 
-    private fun decodeHistory(raw: String?): List<String> = runCatching {
-        val array = JSONArray(raw ?: "[]")
-        buildList {
-            for (index in 0 until array.length()) {
-                array.optString(index).takeIf { it.isNotBlank() }?.let(::add)
-            }
-        }
-    }.getOrDefault(emptyList())
-
     private fun decodeResults(raw: String?): List<SearchResult> = runCatching {
         val array = JSONArray(raw ?: "[]")
         buildList {
@@ -250,6 +263,6 @@ class PreferencesStore(private val context: Context) {
     }.getOrDefault(emptyList())
 
     private companion object {
-        const val MAX_HISTORY_ITEMS = 12
+        const val MAX_HISTORY_ITEMS = 40
     }
 }
