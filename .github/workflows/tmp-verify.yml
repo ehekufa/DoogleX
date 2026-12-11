@@ -1,5 +1,5 @@
 name: TEMP verify
-on: workflow_dispatch
+on: push
 permissions:
   contents: read
 jobs:
