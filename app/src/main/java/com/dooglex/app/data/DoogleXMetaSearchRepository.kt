@@ -16,6 +16,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.dnsoverhttps.DnsOverHttps
+import org.json.JSONArray
 import org.json.JSONObject
 import org.jsoup.Jsoup
 import kotlin.math.max
@@ -150,16 +151,16 @@ class DoogleXMetaSearchRepository {
         val wikipedia = async(Dispatchers.IO) {
             fetchSource {
                 MetaSourceResults(MetaSource.WIKIPEDIA, fetchWikipediaSuggestions(client, prefix))
-            }?.results.orEmpty().map { it.title }
+            }?.results.orEmpty()
         }
         val mojeek = async(Dispatchers.IO) {
             fetchSource {
                 MetaSourceResults(MetaSource.MOJEEK, fetchMojeekSuggestions(client, prefix))
-            }?.results.orEmpty().map { it.title }
+            }?.results.orEmpty()
         }
-        val phrases = (if (safeSearch) SafeSearchFilter.filter(wikipedia.await()) else wikipedia.await()) +
-            (if (safeSearch) SafeSearchFilter.filter(mojeek.await()) else mojeek.await())
-        MetaSearchResultMerger.dedupeSuggestions(phrases, MAX_SUGGESTIONS)
+        val candidates = wikipedia.await() + mojeek.await()
+        val phrases = if (safeSearch) SafeSearchFilter.filter(candidates) else candidates
+        MetaSearchResultMerger.dedupeSuggestions(phrases.map { it.title }, MAX_SUGGESTIONS)
     }
 
     internal suspend fun loadGoogleResults(
@@ -608,17 +609,16 @@ internal object MetaSearchResultMerger {
     }
 
     /** Removes blank and repeated suggestions while keeping the provider order. */
-    fun dedupeSuggestions(candidates: List<String>, limit: Int): List<String> = buildList {
+    fun dedupeSuggestions(candidates: List<String>, limit: Int): List<String> {
+        val unique = LinkedHashMap<String, String>()
         candidates.forEach { candidate ->
             val clean = candidate.trim()
-            if (clean.isNotEmpty() &&
-                clean.length <= 120 &&
-                none { it.equals(clean, ignoreCase = true) }
-            ) {
-                add(clean)
-            }
+            if (clean.isEmpty() || clean.length > MAX_SUGGESTION_LENGTH) return@forEach
+            val key = clean.lowercase()
+            if (!unique.containsKey(key)) unique[key] = clean
         }
-    }.take(limit)
+        return unique.values.take(limit)
+    }
 
     private fun combineSources(first: String, second: String): String {
         val labels = (first.split(" + ") + second.split(" + "))
@@ -662,6 +662,8 @@ internal object MojeekSuggestParser {
         }
     }
 }
+
+private const val MAX_SUGGESTION_LENGTH = 120
 
 internal object SafeSearchFilter {
     private val adultMarkers = listOf("porn", "porno", "pornography", "xxx", "порно")

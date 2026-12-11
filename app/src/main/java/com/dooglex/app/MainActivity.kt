@@ -58,7 +58,9 @@ class MainActivity : ComponentActivity() {
                     onResetCustomization = doogleXViewModel::resetCustomization,
                     onClearHistory = doogleXViewModel::clearHistory,
                     onRemoveHistoryEntry = doogleXViewModel::removeHistoryEntry,
-                    onToggleHistoryPinned = doogleXViewModel::setHistoryPinned,
+                    onToggleHistoryPinned = { entry ->
+                        doogleXViewModel.setHistoryPinned(entry, !entry.pinned)
+                    },
                     onDismissSuggestions = doogleXViewModel::dismissSuggestions,
                     incomingQuery = pendingIncoming,
                     onIncomingQueryHandled = { incoming.value = null },
