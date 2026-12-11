@@ -83,7 +83,8 @@ class MainActivity : ComponentActivity() {
         val link = linkFromIntent(intent)
         if (link != null) {
             startActivity(WebActivity.createIntent(this, link))
-            return
+            // Only plain text reaches the search screen through the launcher.
+            if (intent.action != Intent.ACTION_SEND) return
         }
         incoming.value = textSearchQuery(intent)
     }
