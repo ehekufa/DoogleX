@@ -1,7 +1,7 @@
 name: TEMP verify
 on: push
 permissions:
-  contents: read
+  contents: write
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -15,12 +15,20 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - run: chmod +x gradlew
       - name: verify
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set +e
           ./gradlew --console=plain testDebugUnitTest assembleDebug > build.log 2>&1
           status=$?
-          echo "EXIT=$status" >> $GITHUB_STEP_SUMMARY
-          grep -a -n -E "FAILED|e: file|error:|There were failing tests" build.log | head -30 | sed 's/</\&lt;/g' >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          tail -c 3000 build.log | sed 's/</\&lt;/g' >> $GITHUB_STEP_SUMMARY
+          {
+            echo "EXIT=$status"
+            echo '```'
+            grep -a -n -E "FAILED|e: file|error:|There were failing tests" build.log | head -40
+            echo '... tail ...'
+            tail -c 2500 build.log
+            echo '```'
+          } > report.md
+          gh api -X POST "repos/${{ github.repository }}/commits/$(git rev-parse HEAD)/comments" \
+            -f body="$(cat report.md)" --jq .id > comment.txt
           exit $status
