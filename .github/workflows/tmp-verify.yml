@@ -16,10 +16,11 @@ jobs:
       - run: chmod +x gradlew
       - name: verify
         run: |
+          set +e
           ./gradlew --console=plain testDebugUnitTest assembleDebug > build.log 2>&1
           status=$?
-          echo "EXIT=$status"
-          grep -a -c "" build.log
-          awk '/FAILED|e: file|error:|There were failing tests/ {for (i = 0; i < 3 && i <= NR; i++) {print; if (!getline) break}}' build.log | head -24 | sed 's/%/%25/g; s/\r//g' | while IFS= read -r line; do echo "::error::$line"; done
-          awk 'END {print}' build.log | sed 's/%/%25/g' | sed 's/^/::error::BUILD LOG TAIL: /'
+          echo "EXIT=$status" >> $GITHUB_STEP_SUMMARY
+          grep -a -n -E "FAILED|e: file|error:|There were failing tests" build.log | head -30 | sed 's/</\&lt;/g' >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          tail -c 3000 build.log | sed 's/</\&lt;/g' >> $GITHUB_STEP_SUMMARY
           exit $status
