@@ -49,7 +49,7 @@ internal object HistoryCodec {
         val phrase = query.trim().take(MAX_QUERY_LENGTH)
         if (phrase.isEmpty()) return existing
         val previous = existing.firstOrNull { it.query.equals(phrase, true) }
-        return buildList {
+        val updated = buildList {
             add(
                 HistoryEntry(
                     query = phrase,
@@ -58,8 +58,10 @@ internal object HistoryCodec {
                     pinned = previous?.pinned ?: false,
                 ),
             )
-            addAll(existing.filterNot { it.query.equals(phrase, true) }.sortedHistory())
-        }.take(limit)
+            addAll(existing.filterNot { it.query.equals(phrase, true) })
+        }
+        // Pinned phrases stay on top, the others are ordered by recency.
+        return updated.sortedHistory().take(limit)
     }
 
     fun setPinned(entries: List<HistoryEntry>, query: String, pinned: Boolean): List<HistoryEntry> =

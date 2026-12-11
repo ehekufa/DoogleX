@@ -23,22 +23,39 @@ internal object UrlText {
         val value = raw.trim()
         if (value.isEmpty() || value.length > MAX_URL_LENGTH) return null
         if (httpScheme.containsMatchIn(value)) {
-            return BrowserAddress.directUrlOrNull(value)
+            // ASCII addresses keep their exact path and query via the shared resolver.
+            BrowserAddress.directUrlOrNull(value)?.let { return it }
+            return normalizeHttps(value)
         }
         if (value.any(Char::isWhitespace)) return null
         if (!bareHost.containsMatchIn(value)) return null
-        // URI keeps non-ASCII hosts; toASCIIString() only escapes the path, so the host
-        // is converted to punycode explicitly.
-        val candidate = runCatching { URI("https://$value") }.getOrNull() ?: return null
-        val host = candidate.host ?: return null
+        return normalizeHttps("https://$value")
+    }
+
+    /**
+     * Rebuilds an HTTPS URL with a punycode host. java.net.URI rejects non-ASCII hosts,
+     * so the authority is handled here and only the host is converted.
+     */
+    private fun normalizeHttps(raw: String): String? {
+        val schemeEnd = raw.indexOf("://")
+        if (schemeEnd <= 0) return null
+        val rest = raw.substring(schemeEnd + 3)
+        val boundary = rest.indexOfFirst { it == '/' || it == '?' || it == '#' }
+            .let { if (it < 0) rest.length else it }
+        val authority = rest.substring(0, boundary)
+        val tail = rest.substring(boundary)
+        if (authority.isEmpty() || authority.contains('@')) return null
+
+        val colon = authority.lastIndexOf(':')
+        val hasPort = colon > 0 &&
+            colon < authority.lastIndex &&
+            authority.substring(colon + 1).all(Char::isDigit)
+        val host = if (hasPort) authority.substring(0, colon) else authority
+        val port = if (hasPort) authority.substring(colon) else ""
+        if (!host.contains('.')) return null
+
         val asciiHost = runCatching { IDN.toASCII(host) }.getOrNull() ?: return null
-        if (asciiHost.isBlank()) return null
-        val port = if (candidate.port > 0) ":${candidate.port}" else ""
-        val tail = buildString {
-            append(candidate.rawPath.orEmpty())
-            append(candidate.rawQuery?.let { "?$it" }.orEmpty())
-            append(candidate.rawFragment?.let { "#$it" }.orEmpty())
-        }
+        if (!asciiHost.contains('.')) return null
         return "https://$asciiHost$port$tail"
     }
 
